@@ -37,7 +37,7 @@ FORCE=true BACKUP=false pnpm migrate:prod   # skip confirmation & backup
 ### Request flow
 
 1. **Upload** — Client (`UploadClient.tsx`) calls `GET /api/sign` to get a Cloudinary signed upload credential, uploads directly to Cloudinary, then POSTs the result to `POST /api/photos` which persists the photo record via Prisma.
-2. **Generate** — `POST /api/story` orchestrates the 3-step AI pipeline: `genBeats → genPanels → genNarrative`. It also optionally calls `captionPhotosOpenAI` to attach captions to photos before generation. Result is saved as a `Story` row with status `READY`.
+2. **Generate** — `POST /api/story` creates a `PENDING` `Story` row holding the generation params. `POST /api/story/[id]/run` claims it atomically (`PENDING|ERROR → PROCESSING`, 409 otherwise) and runs the 3-step AI pipeline: `genBeats → genPanels → genNarrative`, after an optional `captionPhotosOpenAI` pass. The result is saved with status `READY`.
 3. **Share** — `POST /api/story/[id]/share` generates a `shareSlug` and the story is viewable at `/s/[slug]`.
 
 ### AI provider layer (`src/lib/ai/`)
@@ -62,7 +62,7 @@ PostgreSQL via Supabase. Four models: `User`, `Room`, `Photo`, `Story`.
 
 ### Access control
 
-`src/middleware.ts` gates the entire app behind a `site_access=granted` cookie. Public paths: `/unlock`, `/api/unlock`, `/s/*`, `/api/story/by-slug/*`.
+`src/middleware.ts` gates the entire app behind a `site_access` cookie holding an HMAC-signed, expiring token (`src/lib/site-access.ts`, keyed by `SITE_ACCESS_SECRET`; fails closed if unset). Public paths: `/unlock`, `/api/unlock`, `/api/health`, `/s/*`, `/api/story/by-slug/*`. There is no per-user auth: the owner is always the shared server-side `devuser` (`src/lib/owner.ts`).
 
 ### Routes
 
@@ -74,7 +74,8 @@ PostgreSQL via Supabase. Four models: `User`, `Room`, `Photo`, `Story`.
 | `/unlock` | Password gate |
 | `GET /api/sign` | Cloudinary signed upload params |
 | `POST /api/photos` | Persist uploaded photo |
-| `POST /api/story` | Generate story (beats → panels → narrative) |
+| `POST /api/story` | Create PENDING story row |
+| `POST /api/story/[id]/run` | Claim story and run pipeline (beats → panels → narrative) |
 | `GET /api/story/[id]` | Fetch story by ID |
 | `POST /api/story/[id]/share` | Assign shareSlug |
 | `GET /api/story/by-slug/[slug]` | Fetch story by slug (public) |
@@ -97,6 +98,7 @@ CLOUDINARY_FOLDER              # default: "social-ai-poc"
 OPENAI_API_KEY                 # or ANTHROPIC_API_KEY (at least one required for AI)
 ANTHROPIC_API_KEY
 UNLOCK_PASSWORD                # site access password
+SITE_ACCESS_SECRET             # HMAC key for the site_access cookie
 ```
 
 Optional AI tuning vars: `OPENAI_MODEL`, `OPENAI_MODEL_FAST/BALANCED/PREMIUM`, `ANTHROPIC_MODEL`, `ANTHROPIC_MODEL_FAST/BALANCED/PREMIUM`, `OPENAI_TEMPERATURE`, etc.
