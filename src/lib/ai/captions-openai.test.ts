@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { captionPhotosOpenAI } from './captions-openai';
 import OpenAI from 'openai';
 import { safeJson } from './structured';
+import { AI_MAX_RETRIES, AI_REQUEST_TIMEOUT_MS } from './config';
 
 vi.mock('openai', () => {
   return {
@@ -41,6 +42,22 @@ describe('captions-openai', () => {
     const result = await captionPhotosOpenAI([]);
     expect(result).toEqual([]);
     expect(mockClient.chat.completions.create).not.toHaveBeenCalled();
+  });
+
+  it('bounds the SDK client and forwards the caller AbortSignal', async () => {
+    mockClient.chat.completions.create.mockResolvedValue({
+      choices: [{ message: { content: '{"photos":[]}' } }],
+    });
+    const controller = new AbortController();
+
+    await captionPhotosOpenAI([{ id: 'p1', url: 'http://example.com/1.jpg' }], controller.signal);
+
+    expect(OpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ timeout: AI_REQUEST_TIMEOUT_MS, maxRetries: AI_MAX_RETRIES })
+    );
+    expect(mockClient.chat.completions.create).toHaveBeenCalledWith(expect.anything(), {
+      signal: controller.signal,
+    });
   });
 
   it('should generate captions for photos', async () => {
@@ -102,7 +119,8 @@ describe('captions-openai', () => {
     expect(mockClient.chat.completions.create).toHaveBeenCalledWith(
       expect.objectContaining({
         model: 'gpt-4.1-mini',
-      })
+      }),
+      expect.anything()
     );
   });
 
@@ -126,7 +144,8 @@ describe('captions-openai', () => {
     await captionPhotosOpenAI(photos);
 
     expect(mockClient.chat.completions.create).toHaveBeenCalledWith(
-      expect.objectContaining({ model: 'gpt-4o' })
+      expect.objectContaining({ model: 'gpt-4o' }),
+      expect.anything()
     );
   });
 
@@ -248,7 +267,8 @@ describe('captions-openai', () => {
     await captionPhotosOpenAI(photos);
 
     expect(mockClient.chat.completions.create).toHaveBeenCalledWith(
-      expect.not.objectContaining({ temperature: expect.anything() })
+      expect.not.objectContaining({ temperature: expect.anything() }),
+      expect.anything()
     );
   });
 
@@ -263,7 +283,8 @@ describe('captions-openai', () => {
     await captionPhotosOpenAI(photos);
 
     expect(mockClient.chat.completions.create).toHaveBeenCalledWith(
-      expect.objectContaining({ temperature: expect.any(Number) })
+      expect.objectContaining({ temperature: expect.any(Number) }),
+      expect.anything()
     );
   });
 });

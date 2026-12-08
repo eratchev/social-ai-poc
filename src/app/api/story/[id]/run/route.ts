@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import type { StoryStatus } from "@prisma/client";
 import {
   getStoryProvider,
   resolveDefaultProvider,
@@ -17,15 +18,27 @@ function getIdFromUrl(url: string): string | undefined {
   return match?.[1];
 }
 
-function withTimeout<T>(p: Promise<T>, ms = 45_000): Promise<T> {
+/**
+ * Run `task` with a deadline. On timeout the AbortSignal handed to `task` is
+ * aborted, so in-flight SDK requests are cancelled instead of running on.
+ */
+function withTimeout<T>(task: (signal: AbortSignal) => Promise<T>, ms = 45_000): Promise<T> {
+  const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout>;
   return Promise.race([
-    p.finally(() => clearTimeout(timer)),
+    task(controller.signal).finally(() => clearTimeout(timer)),
     new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`timeout_${ms}ms`)), ms);
+      timer = setTimeout(() => {
+        const err = new Error(`timeout_${ms}ms`);
+        controller.abort(err);
+        reject(err);
+      }, ms);
     }),
   ]);
 }
+
+// A story can be (re)run only from these states; PROCESSING and READY are final for /run.
+const CLAIMABLE_STATUSES: StoryStatus[] = ["PENDING", "ERROR"];
 
 export async function POST(req: Request) {
   const started = Date.now();
@@ -57,8 +70,6 @@ export async function POST(req: Request) {
         headers: { "content-type": "application/json" },
       });
     }
-
-    storyId = story.id;
 
     // Parse params stored by init endpoint
     let params: {
@@ -93,9 +104,21 @@ export async function POST(req: Request) {
       });
     }
 
-    // Resolve provider
+    // Atomically claim the story so concurrent /run calls cannot both execute
+    const claim = await prisma.story.updateMany({
+      where: { id: story.id, status: { in: CLAIMABLE_STATUSES } },
+      data: { status: "PROCESSING", phase: null, error: null },
+    });
+    if (claim.count === 0) {
+      return new Response(JSON.stringify({ error: "already_running_or_done" }), {
+        status: 409,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    // From here on, failures mark the story as ERROR
+    storyId = story.id;
+
     const chosen: ProviderKind = params.provider ?? resolveDefaultProvider();
-    const provider = getStoryProvider(chosen);
 
     // Prepare photo args
     let photoArgs = photos.map((p) => ({
@@ -107,7 +130,11 @@ export async function POST(req: Request) {
     // Caption pass (best-effort, non-fatal, hard 12s timeout)
     try {
       const caps = await withTimeout(
-        captionPhotosOpenAI(photos.map((p) => ({ id: p.id, url: p.storageUrl }))),
+        (signal) =>
+          captionPhotosOpenAI(
+            photos.map((p) => ({ id: p.id, url: p.storageUrl })),
+            signal
+          ),
         12_000
       );
       const byId = new Map(caps.map((c) => [c.id, c]));
@@ -128,7 +155,9 @@ export async function POST(req: Request) {
 
     // AI pipeline with phase updates between steps
     const { beats, panels, title, narrative } = await withTimeout(
-      (async () => {
+      async (signal) => {
+        const provider = getStoryProvider(chosen, { signal });
+
         // Phase 1: beats
         await prisma.story.update({ where: { id: storyId! }, data: { phase: "beats" } });
         const beats = await provider.genBeats({
@@ -172,7 +201,7 @@ export async function POST(req: Request) {
           title: tn?.title || "Untitled Comic",
           narrative: tn?.narrative || "",
         };
-      })()
+      }
     );
 
     // Mark READY

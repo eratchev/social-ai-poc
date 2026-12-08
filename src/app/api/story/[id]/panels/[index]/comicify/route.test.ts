@@ -54,6 +54,19 @@ describe('POST /api/story/[id]/panels/[index]/comicify', () => {
     mockUpload.mockResolvedValue({ secure_url: 'https://res.cloudinary.com/test/comic.png' });
   });
 
+  it('bounds the OpenAI client with an explicit timeout and limited retries', async () => {
+    vi.mocked(prisma.story.findUnique).mockResolvedValue(null);
+    const OpenAI = (await import('openai')).default;
+    const { AI_MAX_RETRIES } = await import('@/lib/ai/config');
+
+    const { POST } = await import('./route');
+    await POST(new Request('http://localhost'), makeParams('s1', '0'));
+
+    expect(OpenAI).toHaveBeenCalledWith(
+      expect.objectContaining({ timeout: expect.any(Number), maxRetries: AI_MAX_RETRIES })
+    );
+  });
+
   it('returns 404 when story not found', async () => {
     vi.mocked(prisma.story.findUnique).mockResolvedValue(null);
 

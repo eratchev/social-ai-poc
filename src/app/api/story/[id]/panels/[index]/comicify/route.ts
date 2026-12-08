@@ -4,17 +4,24 @@ import { v2 as cloudinary } from 'cloudinary';
 import { prisma } from '@/lib/prisma';
 import type { Panel } from '@/lib/ai/structured';
 import { buildComicPrompt } from '@/lib/ai/comic-image';
-import { getComicifyConfig } from '@/lib/ai/config';
+import { AI_MAX_RETRIES, getComicifyConfig } from '@/lib/ai/config';
 import { isAllowedCloudinaryUrl } from '@/lib/cloudinary-url';
 
 export const runtime = 'nodejs';
+
+// Image generation is slower than chat completions, so allow a longer per-request timeout.
+const COMICIFY_REQUEST_TIMEOUT_MS = 120_000;
 
 export async function POST(
   _req: Request,
   { params }: { params: Promise<{ id: string; index: string }> }
 ) {
   try {
-    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+    const openai = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+      timeout: COMICIFY_REQUEST_TIMEOUT_MS,
+      maxRetries: AI_MAX_RETRIES,
+    });
     const { visionModel, imageModel } = getComicifyConfig();
 
     cloudinary.config({

@@ -7,9 +7,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 
 // Mock the Anthropic SDK so the browser-environment check doesn't throw in jsdom.
+const mockCreate = vi.fn();
 vi.mock("@anthropic-ai/sdk", () => ({
   default: vi.fn().mockImplementation(() => ({
-    messages: { create: vi.fn() },
+    messages: { create: mockCreate },
   })),
 }));
 
@@ -63,5 +64,38 @@ describe("AnthropicProvider — env vars read at construct/call time (Bug 4)", (
     // With the fix each constructor call reads getCfg() fresh.
     expect(provider1.modelName()).toBe("model-alpha");
     expect(provider2.modelName()).toBe("model-beta");
+  });
+});
+
+describe("AnthropicProvider — bounded requests", () => {
+  beforeEach(() => {
+    process.env.ANTHROPIC_API_KEY = "sk-ant-test-dummy";
+    mockCreate.mockReset();
+  });
+
+  it("configures the SDK client with an explicit timeout and limited retries", async () => {
+    const Anthropic = (await import("@anthropic-ai/sdk")).default;
+    const { AnthropicProvider } = await import("./provider-anthropic");
+    const { AI_REQUEST_TIMEOUT_MS, AI_MAX_RETRIES } = await import("./config");
+    new AnthropicProvider();
+
+    expect(Anthropic).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeout: AI_REQUEST_TIMEOUT_MS, maxRetries: AI_MAX_RETRIES })
+    );
+  });
+
+  it("forwards the caller's AbortSignal to every SDK request", async () => {
+    const { AnthropicProvider } = await import("./provider-anthropic");
+    const controller = new AbortController();
+    const provider = new AnthropicProvider({ signal: controller.signal });
+
+    await provider.genBeats({ photos: [{ id: "p1", url: "http://x.com/1.jpg" }] }).catch(() => {});
+    await provider.genPanels({ beats: [], photos: [], panelCount: 1 }).catch(() => {});
+    await provider.genNarrative({ beats: [] }).catch(() => {});
+
+    expect(mockCreate).toHaveBeenCalledTimes(3);
+    for (const call of mockCreate.mock.calls) {
+      expect(call[1]).toEqual({ signal: controller.signal });
+    }
   });
 });

@@ -44,6 +44,11 @@ export interface StoryProvider {
 
 export type ProviderKind = "openai" | "anthropic" | "mock";
 
+export type ProviderOptions = {
+  /** Aborts in-flight SDK requests, e.g. when the route's deadline passes. */
+  signal?: AbortSignal;
+};
+
 /**
  * Resolve a sane default based on available server credentials.
  * Priority: OpenAI → Anthropic → Mock
@@ -57,9 +62,9 @@ export function resolveDefaultProvider(): ProviderKind {
 /**
  * Explicit factory: construct a provider by kind.
  */
-export function getProvider(kind: ProviderKind): StoryProvider {
-  if (kind === "openai") return new OpenAIProvider();
-  if (kind === "anthropic") return new AnthropicProvider();
+export function getProvider(kind: ProviderKind, opts: ProviderOptions = {}): StoryProvider {
+  if (kind === "openai") return new OpenAIProvider(opts);
+  if (kind === "anthropic") return new AnthropicProvider(opts);
   return new MockProvider();
 }
 
@@ -68,7 +73,7 @@ export function getProvider(kind: ProviderKind): StoryProvider {
  * - If kind is provided, use it.
  * - If omitted, fall back to resolveDefaultProvider() (no env default).
  */
-export function getStoryProvider(kind?: ProviderKind) {
+export function getStoryProvider(kind?: ProviderKind, opts: ProviderOptions = {}) {
   const chosen = kind ?? resolveDefaultProvider();
-  return getProvider(chosen);
+  return getProvider(chosen, opts);
 }

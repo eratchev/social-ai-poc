@@ -51,7 +51,7 @@ describe('/api/story (init)', () => {
     expect(data.status).toBeUndefined();
   });
 
-  it('should create story with PROCESSING status and serialized params', async () => {
+  it('should create story with PENDING status and serialized params', async () => {
     vi.mocked(prisma.user.upsert).mockResolvedValue(mockUser as any);
     vi.mocked(prisma.room.findUnique).mockResolvedValue(mockRoom as any);
     vi.mocked(prisma.photo.findMany).mockResolvedValue(mockPhotos as any);
@@ -75,7 +75,7 @@ describe('/api/story (init)', () => {
     expect(prisma.story.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          status: 'PROCESSING',
+          status: 'PENDING',
           prompt: expect.stringContaining('"quality":"fast"'),
         }),
       })
