@@ -34,9 +34,10 @@ describe('/api/story/by-slug/[slug]', () => {
     const response = await GET(request);
     const data = await response.json();
 
-    expect(data.id).toBe('story1');
     expect(data.title).toBe('Test Story');
-    expect(data.roomCode).toBe('ROOM1');
+    // Public response must not leak identifiers that unlock the private room workspace
+    expect(data).not.toHaveProperty('id');
+    expect(data).not.toHaveProperty('roomCode');
     expect(data.model).toBe('gpt-4');
     expect(data.settings).toEqual({ provider: 'openai', quality: 'balanced' });
     expect(response.headers.get('x-robots-tag')).toBe('noindex, nofollow');
@@ -110,10 +111,9 @@ describe('/api/story/by-slug/[slug]', () => {
     const request = new Request('http://localhost/api/story/by-slug/test-slug');
     await GET(request);
 
-    expect(prisma.story.findFirst).toHaveBeenCalledWith({
-      where: { shareSlug: 'test-slug', status: 'READY' },
-      include: { room: { select: { code: true } } },
-    });
+    expect(prisma.story.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { shareSlug: 'test-slug', status: 'READY' } })
+    );
   });
 
   it('should handle errors', async () => {

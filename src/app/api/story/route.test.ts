@@ -82,6 +82,25 @@ describe('/api/story (init)', () => {
     );
   });
 
+  it('ignores a client-supplied ownerHandle and uses the shared server-side owner', async () => {
+    vi.mocked(prisma.user.upsert).mockResolvedValue(mockUser as any);
+    vi.mocked(prisma.room.findUnique).mockResolvedValue(mockRoom as any);
+    vi.mocked(prisma.photo.findMany).mockResolvedValue(mockPhotos as any);
+    vi.mocked(prisma.story.create).mockResolvedValue(mockStory as any);
+
+    const request = new Request('http://localhost/api/story', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ roomCode: 'TESTROOM', ownerHandle: 'someone-else' }),
+    });
+
+    await POST(request);
+
+    expect(prisma.user.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { handle: 'devuser' } })
+    );
+  });
+
   it('should create room if it does not exist', async () => {
     vi.mocked(prisma.user.upsert).mockResolvedValue(mockUser as any);
     vi.mocked(prisma.room.findUnique).mockResolvedValue(null);

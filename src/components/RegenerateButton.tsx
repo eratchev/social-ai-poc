@@ -5,14 +5,12 @@ import { useRouter } from 'next/navigation';
 
 type Props = {
   roomCode: string;
-  ownerHandle?: string;
   className?: string;
   label?: string;
 };
 
 export default function RegenerateButton({
   roomCode,
-  ownerHandle = 'devuser',
   className = '',
   label = 'Regenerate Story',
 }: Props) {
@@ -28,7 +26,7 @@ export default function RegenerateButton({
       const createRes = await fetch('/api/story', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ roomCode, ownerHandle }),
+        body: JSON.stringify({ roomCode }),
       });
       if (!createRes.ok) throw new Error((await createRes.json()).error || 'Failed creating story');
       const { id } = await createRes.json();

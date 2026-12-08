@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { isAllowedCloudinaryUrl } from '@/lib/cloudinary-url';
+import { getSharedOwnerId } from '@/lib/owner';
 
 export const runtime = 'nodejs';
 
@@ -13,7 +14,6 @@ interface PhotoPayload {
   format?: string;
   folder?: string | null;
   roomCode?: string;
-  ownerHandle?: string;
   takenAt?: string | Date | null;
 }
 
@@ -43,7 +43,6 @@ export async function POST(req: Request) {
       format,
       folder,
       roomCode: rawRoomCode = 'DEVROOM',
-      ownerHandle = 'devuser',
       takenAt,
     } = json;
 
@@ -57,13 +56,8 @@ export async function POST(req: Request) {
       takenAtDate = isNaN(d.getTime()) ? null : d;
     }
 
-    // 1) User upsert
-    const user = await prisma.user.upsert({
-      where: { handle: ownerHandle },
-      update: {},
-      create: { handle: ownerHandle, displayName: ownerHandle },
-      select: { id: true },
-    });
+    // 1) Owner is decided server-side (no per-user auth yet)
+    const ownerId = await getSharedOwnerId();
 
     // 2) Room find-or-create (Room requires creator)
     let room = await prisma.room.findUnique({
@@ -74,7 +68,7 @@ export async function POST(req: Request) {
       room = await prisma.room.create({
         data: {
           code: roomCode,
-          createdBy: user.id, // FK to User
+          createdBy: ownerId, // FK to User
         },
         select: { id: true },
       });
@@ -83,7 +77,7 @@ export async function POST(req: Request) {
     // 3) Create Photo
     const photo = await prisma.photo.create({
       data: {
-        ownerId: user.id,
+        ownerId,
         roomId: room.id,
         storageUrl: secureUrl,
         publicId,
