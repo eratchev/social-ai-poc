@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 
 // Mock PrismaClient
@@ -11,6 +11,10 @@ describe('prisma', () => {
     vi.clearAllMocks();
     // Clear the module cache to test singleton behavior
     vi.resetModules();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it('should create PrismaClient instance', async () => {
@@ -28,15 +32,12 @@ describe('prisma', () => {
     const mockPrisma = { $connect: vi.fn() };
     vi.mocked(PrismaClient).mockImplementation(() => mockPrisma as any);
 
-    const originalEnv = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'development';
+    vi.stubEnv('NODE_ENV', 'development');
 
     const { prisma: prisma1 } = await import('./prisma');
     const { prisma: prisma2 } = await import('./prisma');
 
     expect(prisma1).toBe(prisma2);
-
-    process.env.NODE_ENV = originalEnv;
   });
 });
 
