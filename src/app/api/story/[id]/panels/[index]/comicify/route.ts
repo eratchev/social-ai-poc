@@ -134,18 +134,22 @@ export async function POST(
     );
     const generatedImageUrl = uploadResult.secure_url;
 
-    // 8. Re-read panelMap to minimize write-write race window, then patch
-    const freshStory = await prisma.story.findUnique({
-      where: { id: storyId },
-      select: { panelMap: true },
-    });
-    const latestPanels = (Array.isArray(freshStory?.panelMap) ? freshStory!.panelMap : panels) as Panel[];
-    const updatedPanelMap = latestPanels.map((p) =>
-      p.index === panelIndex ? { ...p, generatedImageUrl } : p
-    );
-    await prisma.story.update({
-      where: { id: storyId },
-      data: { panelMap: updatedPanelMap },
+    // 8. Patch panelMap under a row lock so concurrent comicify calls for
+    //    other panels of the same story cannot overwrite each other's results
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Story" WHERE id = ${storyId} FOR UPDATE`;
+      const freshStory = await tx.story.findUnique({
+        where: { id: storyId },
+        select: { panelMap: true },
+      });
+      const latestPanels = (Array.isArray(freshStory?.panelMap) ? freshStory.panelMap : panels) as Panel[];
+      const updatedPanelMap = latestPanels.map((p) =>
+        p.index === panelIndex ? { ...p, generatedImageUrl } : p
+      );
+      await tx.story.update({
+        where: { id: storyId },
+        data: { panelMap: updatedPanelMap },
+      });
     });
 
     return NextResponse.json({ generatedImageUrl });
