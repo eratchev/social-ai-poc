@@ -7,6 +7,11 @@ import Link from 'next/link';
 import StoryMetaCard from '@/components/StoryMetaCard';
 import StoryViewer from '@/components/StoryViewer';
 import type { Panel } from '@/lib/ai/structured';
+import {
+  SITE_ACCESS_COOKIE,
+  getSiteAccessSecret,
+  verifySiteAccessToken,
+} from '@/lib/site-access';
 
 export const runtime = 'nodejs';
 
@@ -27,7 +32,10 @@ export default async function SharedStoryPage({ params }: { params: Promise<{ sl
   const { slug } = await params;
 
   const cookieStore = await cookies();
-  const canComicify = cookieStore.get('site_access')?.value === 'granted';
+  const canComicify = await verifySiteAccessToken(
+    cookieStore.get(SITE_ACCESS_COOKIE)?.value,
+    getSiteAccessSecret()
+  );
 
   const story = await prisma.story.findFirst({
     where: { shareSlug: slug, status: 'READY' },

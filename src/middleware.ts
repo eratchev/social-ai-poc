@@ -1,5 +1,10 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import {
+  SITE_ACCESS_COOKIE,
+  getSiteAccessSecret,
+  verifySiteAccessToken,
+} from '@/lib/site-access';
 
 const PUBLIC_PATHS = [
   '/unlock',
@@ -16,7 +21,7 @@ const PUBLIC_PREFIXES = [
   '/api/story/by-slug/', // shared story API
 ];
 
-export function middleware(req: NextRequest) {
+export async function middleware(req: NextRequest) {
   const { pathname } = req.nextUrl;
 
   // Skip static files
@@ -34,9 +39,9 @@ export function middleware(req: NextRequest) {
     return NextResponse.next();
   }
 
-  // Already unlocked?
-  const cookie = req.cookies.get('site_access');
-  if (cookie?.value === 'granted') {
+  // Already unlocked? (HMAC-signed cookie; fails closed if the secret is unset)
+  const token = req.cookies.get(SITE_ACCESS_COOKIE)?.value;
+  if (await verifySiteAccessToken(token, getSiteAccessSecret())) {
     return NextResponse.next();
   }
 
