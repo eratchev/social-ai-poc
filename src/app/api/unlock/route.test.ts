@@ -1,5 +1,9 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+// @vitest-environment node
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { POST } from './route';
+import { verifySiteAccessToken } from '@/lib/site-access';
+
+const SECRET = 'unlock-test-secret';
 
 // Helper to create a mock request with formData
 function createMockRequest(url: string, formData: Record<string, string>) {
@@ -19,6 +23,41 @@ describe('/api/unlock', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     delete process.env.UNLOCK_PASSWORD;
+    process.env.SITE_ACCESS_SECRET = SECRET;
+  });
+
+  afterEach(() => {
+    delete process.env.SITE_ACCESS_SECRET;
+  });
+
+  it('should return 500 when SITE_ACCESS_SECRET is not set', async () => {
+    process.env.UNLOCK_PASSWORD = 'correct-password';
+    delete process.env.SITE_ACCESS_SECRET;
+    const request = createMockRequest('http://localhost/api/unlock', {
+      password: 'correct-password',
+    });
+
+    const response = await POST(request);
+    expect(response.status).toBe(500);
+    expect(response.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('should return 401 when password differs only in length', async () => {
+    process.env.UNLOCK_PASSWORD = 'correct-password';
+    const request = createMockRequest('http://localhost/api/unlock', {
+      password: 'correct-password-but-longer',
+    });
+
+    const response = await POST(request);
+    expect(response.status).toBe(401);
+  });
+
+  it('should return 401 when password is missing', async () => {
+    process.env.UNLOCK_PASSWORD = 'correct-password';
+    const request = createMockRequest('http://localhost/api/unlock', {});
+
+    const response = await POST(request);
+    expect(response.status).toBe(401);
   });
 
   it('should return 500 when UNLOCK_PASSWORD is not set', async () => {
@@ -52,8 +91,11 @@ describe('/api/unlock', () => {
 
     const response = await POST(request);
     expect(response.status).toBe(307); // redirect
-    const cookie = response.headers.get('set-cookie');
-    expect(cookie).toContain('site_access=granted');
+    const cookie = response.headers.get('set-cookie') ?? '';
+    const token = cookie.match(/site_access=([^;]+)/)?.[1];
+    expect(token).toBeDefined();
+    expect(token).not.toBe('granted');
+    expect(await verifySiteAccessToken(token, SECRET)).toBe(true);
     expect(cookie).toContain('HttpOnly');
     expect(cookie).toContain('Secure');
     expect(cookie).toMatch(/SameSite=(Lax|lax)/i);

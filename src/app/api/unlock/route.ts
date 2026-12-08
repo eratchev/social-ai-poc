@@ -1,4 +1,20 @@
+import { createHash, timingSafeEqual } from 'crypto';
 import { NextResponse } from 'next/server';
+import {
+  SITE_ACCESS_COOKIE,
+  SITE_ACCESS_MAX_AGE_SECONDS,
+  createSiteAccessToken,
+  getSiteAccessSecret,
+} from '@/lib/site-access';
+
+export const runtime = 'nodejs';
+
+// Hash both sides first so the comparison is constant-time regardless of length.
+function passwordMatches(candidate: string, expected: string): boolean {
+  const a = createHash('sha256').update(candidate).digest();
+  const b = createHash('sha256').update(expected).digest();
+  return timingSafeEqual(a, b);
+}
 
 export async function POST(req: Request) {
   const url = new URL(req.url);
@@ -8,21 +24,23 @@ export async function POST(req: Request) {
   const form = await req.formData();
   const password = String(form.get('password') || '');
 
-  if (!process.env.UNLOCK_PASSWORD) {
+  const expected = process.env.UNLOCK_PASSWORD;
+  const secret = getSiteAccessSecret();
+  if (!expected || !secret) {
     return new NextResponse('Server not configured', { status: 500 });
   }
 
-  if (password !== process.env.UNLOCK_PASSWORD) {
+  if (!passwordMatches(password, expected)) {
     return new NextResponse('Unauthorized', { status: 401 });
   }
 
   const res = NextResponse.redirect(new URL(next, url.origin));
-  res.cookies.set('site_access', 'granted', {
+  res.cookies.set(SITE_ACCESS_COOKIE, await createSiteAccessToken(secret), {
     httpOnly: true,
     secure: true,
     sameSite: 'lax',
     path: '/',
-    maxAge: 60 * 60 * 24 * 7, // 7 days
+    maxAge: SITE_ACCESS_MAX_AGE_SECONDS,
   });
   return res;
 }
