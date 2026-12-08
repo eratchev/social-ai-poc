@@ -4,8 +4,6 @@
 
 A full-stack AI app (Next.js, Prisma, OpenAI/Anthropic) that turns a set of uploaded photos into a short comic story. A three-step LLM pipeline (beats, panels, narrative) produces typed, validated output, and finished stories can be shared via a public link.
 
-**Live demo:** https://social-ai-poc.vercel.app/
-
 ---
 
 ## Overview
