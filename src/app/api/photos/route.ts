@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { isAllowedCloudinaryUrl } from '@/lib/cloudinary-url';
 
 export const runtime = 'nodejs';
 
@@ -27,6 +28,10 @@ export async function POST(req: Request) {
     const json = (await req.json()) as unknown;
     if (!isPhotoPayload(json)) {
       return NextResponse.json({ error: 'invalid body' }, { status: 400 });
+    }
+
+    if (!isAllowedCloudinaryUrl(json.secureUrl)) {
+      return NextResponse.json({ error: 'invalid_secure_url' }, { status: 400 });
     }
 
     const {

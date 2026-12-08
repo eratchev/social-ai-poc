@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import type { Panel } from '@/lib/ai/structured';
 import { buildComicPrompt } from '@/lib/ai/comic-image';
 import { getComicifyConfig } from '@/lib/ai/config';
+import { isAllowedCloudinaryUrl } from '@/lib/cloudinary-url';
 
 export const runtime = 'nodejs';
 
@@ -63,6 +64,11 @@ export async function POST(
 
     if (!photo) {
       return NextResponse.json({ error: 'not_found' }, { status: 404 });
+    }
+
+    // Defence in depth: rows written before URL validation existed may point anywhere
+    if (!isAllowedCloudinaryUrl(photo.storageUrl)) {
+      return NextResponse.json({ error: 'invalid_photo_url' }, { status: 400 });
     }
 
     // 4. Fetch photo bytes and base64-encode for vision
