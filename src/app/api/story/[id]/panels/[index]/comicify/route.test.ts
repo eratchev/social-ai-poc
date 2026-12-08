@@ -5,12 +5,16 @@ const { mockChatCreate } = vi.hoisted(() => ({ mockChatCreate: vi.fn() }));
 const { mockImagesGenerate } = vi.hoisted(() => ({ mockImagesGenerate: vi.fn() }));
 const { mockUpload } = vi.hoisted(() => ({ mockUpload: vi.fn() }));
 
-vi.mock('@/lib/prisma', () => ({
-  prisma: {
+vi.mock('@/lib/prisma', () => {
+  const prisma: any = {
     story: { findUnique: vi.fn(), update: vi.fn() },
     photo: { findUnique: vi.fn() },
-  },
-}));
+    $queryRaw: vi.fn(),
+  };
+  // Interactive transactions receive a client; reuse the same mocks for it
+  prisma.$transaction = vi.fn((fn: (tx: unknown) => unknown) => fn(prisma));
+  return { prisma };
+});
 
 vi.mock('openai', () => ({
   default: vi.fn().mockReturnValue({
@@ -183,6 +187,43 @@ describe('POST /api/story/[id]/panels/[index]/comicify', () => {
         }),
       })
     );
+  });
+
+  it('patches panelMap under a row lock, preserving concurrent updates to other panels', async () => {
+    const concurrentlyUpdated = {
+      ...readyStory,
+      panelMap: [
+        readyStory.panelMap[0],
+        { ...readyStory.panelMap[1], generatedImageUrl: 'https://res.cloudinary.com/test/other.png' },
+      ],
+    };
+    vi.mocked(prisma.story.findUnique)
+      .mockResolvedValueOnce(readyStory as any) // initial load
+      .mockResolvedValueOnce(concurrentlyUpdated as any); // re-read inside the transaction
+    vi.mocked(prisma.photo.findUnique).mockResolvedValue({
+      storageUrl: 'https://res.cloudinary.com/test/original.jpg',
+    } as any);
+
+    const { POST } = await import('./route');
+    const res = await POST(new Request('http://localhost'), makeParams('s1', '0'));
+    expect(res.status).toBe(200);
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    const lockOrder = vi.mocked(prisma.$queryRaw).mock.invocationCallOrder[0];
+    const rereadOrder = vi.mocked(prisma.story.findUnique).mock.invocationCallOrder[1];
+    expect(lockOrder).toBeLessThan(rereadOrder);
+    const [sqlParts] = vi.mocked(prisma.$queryRaw).mock.calls[0] as unknown as [string[]];
+    expect(sqlParts.join('?')).toMatch(/FOR UPDATE/);
+
+    expect(prisma.story.update).toHaveBeenCalledWith({
+      where: { id: 's1' },
+      data: {
+        panelMap: [
+          { ...readyStory.panelMap[0], generatedImageUrl: 'https://res.cloudinary.com/test/comic.png' },
+          concurrentlyUpdated.panelMap[1],
+        ],
+      },
+    });
   });
 
   it('returns 500 when OpenAI vision throws (DB not updated)', async () => {
