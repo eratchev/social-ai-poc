@@ -248,7 +248,7 @@ describe('enforcePhotoCoverage', () => {
     ];
     // p2 is missing; p1 used twice → candidate is panel[1] or panel[2]
     expect(() => enforcePhotoCoverage(panels, photos)).not.toThrow();
-    const photoIds = result => result.map((p: Panel) => p.photoId);
+    const photoIds = (result: Panel[]) => result.map((p) => p.photoId);
     expect(photoIds(enforcePhotoCoverage([...panels], photos))).toContain('p2');
   });
 });
