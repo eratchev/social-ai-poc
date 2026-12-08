@@ -1,6 +1,13 @@
 // lib/ai/config.ts
 import type { ProviderKind } from "./providers";
 
+/**
+ * Bounds for every LLM SDK request. The SDK defaults (10-minute timeout,
+ * 2 retries) far exceed any route's time budget, so set them explicitly.
+ */
+export const AI_REQUEST_TIMEOUT_MS = 60_000;
+export const AI_MAX_RETRIES = 1;
+
 function bool(v: unknown, def: boolean) {
   if (v == null) return def;
   const s = String(v).trim().toLowerCase();

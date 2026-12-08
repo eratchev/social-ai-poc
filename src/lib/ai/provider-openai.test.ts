@@ -91,7 +91,8 @@ describe("OpenAIProvider — temperature handling", () => {
     await provider.genBeats({ photos: [{ id: "p1", url: "http://x.com/1.jpg" }] }).catch(() => {});
 
     expect(mockCreate).toHaveBeenCalledWith(
-      expect.not.objectContaining({ temperature: expect.anything() })
+      expect.not.objectContaining({ temperature: expect.anything() }),
+      expect.anything()
     );
   });
 
@@ -103,7 +104,8 @@ describe("OpenAIProvider — temperature handling", () => {
     await provider.genBeats({ photos: [{ id: "p1", url: "http://x.com/1.jpg" }] }).catch(() => {});
 
     expect(mockCreate).toHaveBeenCalledWith(
-      expect.not.objectContaining({ temperature: expect.anything() })
+      expect.not.objectContaining({ temperature: expect.anything() }),
+      expect.anything()
     );
   });
 
@@ -115,7 +117,41 @@ describe("OpenAIProvider — temperature handling", () => {
     await provider.genBeats({ photos: [{ id: "p1", url: "http://x.com/1.jpg" }] }).catch(() => {});
 
     expect(mockCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ temperature: expect.any(Number) })
+      expect.objectContaining({ temperature: expect.any(Number) }),
+      expect.anything()
     );
+  });
+});
+
+describe("OpenAIProvider — bounded requests", () => {
+  beforeEach(() => {
+    process.env.OPENAI_API_KEY = "sk-test-dummy";
+    mockCreate.mockReset();
+  });
+
+  it("configures the SDK client with an explicit timeout and limited retries", async () => {
+    const OpenAI = (await import("openai")).default;
+    const { OpenAIProvider } = await import("./provider-openai");
+    const { AI_REQUEST_TIMEOUT_MS, AI_MAX_RETRIES } = await import("./config");
+    new OpenAIProvider();
+
+    expect(OpenAI).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timeout: AI_REQUEST_TIMEOUT_MS, maxRetries: AI_MAX_RETRIES })
+    );
+  });
+
+  it("forwards the caller's AbortSignal to every SDK request", async () => {
+    const { OpenAIProvider } = await import("./provider-openai");
+    const controller = new AbortController();
+    const provider = new OpenAIProvider({ signal: controller.signal });
+
+    await provider.genBeats({ photos: [{ id: "p1", url: "http://x.com/1.jpg" }] }).catch(() => {});
+    await provider.genPanels({ beats: [], photos: [], panelCount: 1 }).catch(() => {});
+    await provider.genNarrative({ beats: [] }).catch(() => {});
+
+    expect(mockCreate).toHaveBeenCalledTimes(3);
+    for (const call of mockCreate.mock.calls) {
+      expect(call[1]).toEqual({ signal: controller.signal });
+    }
   });
 });

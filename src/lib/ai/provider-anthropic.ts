@@ -1,6 +1,6 @@
 // lib/ai/provider-anthropic.ts
 import Anthropic from "@anthropic-ai/sdk";
-import type { StoryProvider, Photo, Quality } from "./providers";
+import type { StoryProvider, Photo, Quality, ProviderOptions } from "./providers";
 import {
   safeJson,
   validateBeats,
@@ -9,7 +9,7 @@ import {
   type Beat,
   type Panel,
 } from "./structured";
-import { getCfg, getModelForQuality } from "./config";
+import { AI_MAX_RETRIES, AI_REQUEST_TIMEOUT_MS, getCfg, getModelForQuality } from "./config";
 import { enforcePhotoCoverage } from "./panels";
 import { parseTitleNarrative } from "./text";
 import { enforceComicCaps } from "./comic-utils";
@@ -32,11 +32,17 @@ export class AnthropicProvider implements StoryProvider {
   private client: Anthropic;
   private cfg: ReturnType<typeof getCfg>;
   private defaultModel: string;
+  private signal?: AbortSignal;
 
-  constructor() {
+  constructor({ signal }: ProviderOptions = {}) {
     this.cfg = getCfg("anthropic");
     this.defaultModel = this.cfg.MODEL;
-    this.client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY! });
+    this.signal = signal;
+    this.client = new Anthropic({
+      apiKey: process.env.ANTHROPIC_API_KEY!,
+      timeout: AI_REQUEST_TIMEOUT_MS,
+      maxRetries: AI_MAX_RETRIES,
+    });
   }
 
   providerName() { return "anthropic"; }
@@ -103,7 +109,7 @@ export class AnthropicProvider implements StoryProvider {
       messages: [{ role: "user", content }],
       temperature: this.cfg.TEMPERATURE,
       max_tokens: this.cfg.MAX_TOKENS,
-    });
+    }, { signal: this.signal });
 
     const raw =
       resp.content?.[0]?.type === "text" ? resp.content[0].text ?? "{}" : "{}";
@@ -173,7 +179,7 @@ export class AnthropicProvider implements StoryProvider {
       messages: [{ role: "user", content }],
       temperature: this.cfg.TEMPERATURE,
       max_tokens: this.cfg.MAX_TOKENS,
-    });
+    }, { signal: this.signal });
 
     const raw =
       resp.content?.[0]?.type === "text" ? resp.content[0].text ?? "{}" : "{}";
@@ -227,7 +233,7 @@ export class AnthropicProvider implements StoryProvider {
       messages: [{ role: "user", content: [{ type: "text", text: userText } as const] }],
       temperature: this.cfg.TEMPERATURE,
       max_tokens: this.cfg.MAX_TOKENS,
-    });
+    }, { signal: this.signal });
 
     const raw =
       resp.content?.[0]?.type === "text"

@@ -59,7 +59,7 @@ export async function POST(req: Request) {
     const panelCount =
       input.panelCount ?? Math.min(6, Math.max(4, photos.length));
 
-    // 5) Create Story row in PROCESSING; store params so /run can read them
+    // 5) Create Story row in PENDING; /run claims it and stores progress
     const created = await prisma.story.create({
       data: {
         roomId: room.id,
@@ -68,7 +68,7 @@ export async function POST(req: Request) {
         narrative: "",
         beatsJson: [],
         panelMap: [],
-        status: "PROCESSING",
+        status: "PENDING",
         phase: null,
         prompt: JSON.stringify({
           provider: chosen,

@@ -2,7 +2,7 @@
 import OpenAI from "openai";
 import { z } from "zod";
 import { safeJson } from "./structured";
-import { getCfg } from "./config";
+import { AI_MAX_RETRIES, AI_REQUEST_TIMEOUT_MS, getCfg } from "./config";
 
 export type PhotoIn = { id: string; url: string };
 export type CaptionOut = { id: string; caption: string; tags: string[] };
@@ -17,10 +17,17 @@ const CaptionSchema = z.object({
   ),
 });
 
-export async function captionPhotosOpenAI(photos: PhotoIn[]): Promise<CaptionOut[]> {
+export async function captionPhotosOpenAI(
+  photos: PhotoIn[],
+  signal?: AbortSignal
+): Promise<CaptionOut[]> {
   if (!photos.length) return [];
   const model = getCfg("openai").MODEL;
-  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
+  const client = new OpenAI({
+    apiKey: process.env.OPENAI_API_KEY!,
+    timeout: AI_REQUEST_TIMEOUT_MS,
+    maxRetries: AI_MAX_RETRIES,
+  });
 
   const system =
     "You are a factual photo describer. Be concise and avoid guesses. If unsure, say 'unidentified'. Return STRICT JSON.";
@@ -49,7 +56,7 @@ export async function captionPhotosOpenAI(photos: PhotoIn[]): Promise<CaptionOut
     ],
     ...(supportsTemp && { temperature: 0.2 }),
     max_completion_tokens: Math.min(16000, Math.max(2000, photos.length * 500)),
-  });
+  }, { signal });
 
   const raw = (resp.choices?.[0]?.message?.content ?? "{}").trim();
   // parse + validate

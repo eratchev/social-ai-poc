@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { POST } from './route';
 import { prisma } from '@/lib/prisma';
 import { getStoryProvider, resolveDefaultProvider } from '@/lib/ai/providers';
@@ -7,7 +7,7 @@ import { getModelForQuality } from '@/lib/ai/config';
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
-    story: { findUnique: vi.fn(), update: vi.fn() },
+    story: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     photo: { findMany: vi.fn(), update: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -43,7 +43,7 @@ describe('POST /api/story/[id]/run', () => {
     panelCount: 4,
   });
 
-  const mockStory = { id: 'story1', roomId: 'room1', prompt: mockPrompt, status: 'PROCESSING' };
+  const mockStory = { id: 'story1', roomId: 'room1', prompt: mockPrompt, status: 'PENDING' };
   const mockPhotos = [
     { id: 'photo1', storageUrl: 'http://example.com/1.jpg' },
     { id: 'photo2', storageUrl: 'http://example.com/2.jpg' },
@@ -54,6 +54,81 @@ describe('POST /api/story/[id]/run', () => {
     vi.mocked(resolveDefaultProvider).mockReturnValue('mock');
     vi.mocked(getStoryProvider).mockReturnValue(mockProvider as any);
     vi.mocked(getModelForQuality).mockReturnValue('mock-model');
+    vi.mocked(prisma.story.updateMany).mockResolvedValue({ count: 1 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('atomically claims the story before running the pipeline', async () => {
+    vi.mocked(prisma.story.findUnique).mockResolvedValue(mockStory as any);
+    vi.mocked(prisma.photo.findMany).mockResolvedValue(mockPhotos as any);
+    vi.mocked(captionPhotosOpenAI).mockResolvedValue([]);
+    vi.mocked(mockProvider.genBeats).mockResolvedValue([]);
+    vi.mocked(mockProvider.genPanels).mockResolvedValue([]);
+    vi.mocked(mockProvider.genNarrative).mockResolvedValue({ title: 'T', narrative: '' });
+    vi.mocked(prisma.story.update).mockResolvedValue({} as any);
+
+    await POST(new Request('http://localhost/api/story/story1/run', { method: 'POST' }));
+
+    expect(prisma.story.updateMany).toHaveBeenCalledWith({
+      where: { id: 'story1', status: { in: ['PENDING', 'ERROR'] } },
+      data: { status: 'PROCESSING', phase: null, error: null },
+    });
+  });
+
+  it('returns 409 and does not run the pipeline when the story is already claimed', async () => {
+    vi.mocked(prisma.story.findUnique).mockResolvedValue({ ...mockStory, status: 'PROCESSING' } as any);
+    vi.mocked(prisma.photo.findMany).mockResolvedValue(mockPhotos as any);
+    vi.mocked(prisma.story.updateMany).mockResolvedValue({ count: 0 });
+
+    const response = await POST(
+      new Request('http://localhost/api/story/story1/run', { method: 'POST' })
+    );
+
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toBe('already_running_or_done');
+    expect(getStoryProvider).not.toHaveBeenCalled();
+    expect(captionPhotosOpenAI).not.toHaveBeenCalled();
+    // must not flip a concurrent run's story to ERROR
+    expect(prisma.story.update).not.toHaveBeenCalled();
+  });
+
+  it('passes an AbortSignal to the provider and caption pass', async () => {
+    vi.mocked(prisma.story.findUnique).mockResolvedValue(mockStory as any);
+    vi.mocked(prisma.photo.findMany).mockResolvedValue(mockPhotos as any);
+    vi.mocked(captionPhotosOpenAI).mockResolvedValue([]);
+    vi.mocked(mockProvider.genBeats).mockResolvedValue([]);
+    vi.mocked(mockProvider.genPanels).mockResolvedValue([]);
+    vi.mocked(mockProvider.genNarrative).mockResolvedValue({ title: 'T', narrative: '' });
+    vi.mocked(prisma.story.update).mockResolvedValue({} as any);
+
+    await POST(new Request('http://localhost/api/story/story1/run', { method: 'POST' }));
+
+    expect(getStoryProvider).toHaveBeenCalledWith('mock', { signal: expect.any(AbortSignal) });
+    expect(captionPhotosOpenAI).toHaveBeenCalledWith(expect.any(Array), expect.any(AbortSignal));
+  });
+
+  it('aborts in-flight provider calls and marks ERROR when the pipeline times out', async () => {
+    vi.useFakeTimers();
+    vi.mocked(prisma.story.findUnique).mockResolvedValue(mockStory as any);
+    vi.mocked(prisma.photo.findMany).mockResolvedValue(mockPhotos as any);
+    vi.mocked(captionPhotosOpenAI).mockResolvedValue([]);
+    vi.mocked(prisma.story.update).mockResolvedValue({} as any);
+    vi.mocked(mockProvider.genBeats).mockReturnValue(new Promise(() => {})); // hangs
+
+    const pending = POST(new Request('http://localhost/api/story/story1/run', { method: 'POST' }));
+    await vi.advanceTimersByTimeAsync(60_000);
+    const response = await pending;
+
+    expect(response.status).toBe(500);
+    const signal = vi.mocked(getStoryProvider).mock.calls[0][1]!.signal!;
+    expect(signal.aborted).toBe(true);
+    expect(prisma.story.update).toHaveBeenCalledWith({
+      where: { id: 'story1' },
+      data: { status: 'ERROR', phase: null, error: expect.stringContaining('timeout') },
+    });
   });
 
   it('should run pipeline and return READY with model and settings', async () => {

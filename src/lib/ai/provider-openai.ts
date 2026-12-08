@@ -1,6 +1,6 @@
 // lib/ai/provider-openai.ts
 import OpenAI from "openai";
-import type { StoryProvider, Photo, Quality } from "./providers";
+import type { StoryProvider, Photo, Quality, ProviderOptions } from "./providers";
 import {
   safeJson,
   validateBeats,
@@ -9,7 +9,7 @@ import {
   type Panel,
   COMIC_LIMITS,
 } from "./structured";
-import { getCfg, getModelForQuality } from "./config";
+import { AI_MAX_RETRIES, AI_REQUEST_TIMEOUT_MS, getCfg, getModelForQuality } from "./config";
 import { enforcePhotoCoverage } from "./panels";
 import { parseTitleNarrative } from "./text";
 import { clampWords, enforceComicCaps } from "./comic-utils";
@@ -39,11 +39,17 @@ export class OpenAIProvider implements StoryProvider {
   private client: OpenAI;
   private cfg: ReturnType<typeof getCfg>;
   private defaultModel: string;
+  private signal?: AbortSignal;
 
-  constructor() {
+  constructor({ signal }: ProviderOptions = {}) {
     this.cfg = getCfg("openai");
     this.defaultModel = this.cfg.MODEL || "gpt-4o-mini";
-    this.client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! });
+    this.signal = signal;
+    this.client = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY!,
+      timeout: AI_REQUEST_TIMEOUT_MS,
+      maxRetries: AI_MAX_RETRIES,
+    });
   }
 
   providerName() { return "openai"; }
@@ -135,7 +141,7 @@ export class OpenAIProvider implements StoryProvider {
       messages,
       ...(supportsTemperature(resolvedModel) && { temperature: this.cfg.TEMPERATURE }),
       max_completion_tokens: this.cfg.MAX_TOKENS,
-    });
+    }, { signal: this.signal });
 
     const raw = resp.choices?.[0]?.message?.content ?? "{}";
     const json = safeJson<{ beats: unknown }>(raw);
@@ -207,7 +213,7 @@ export class OpenAIProvider implements StoryProvider {
       messages,
       ...(supportsTemperature(resolvedModel) && { temperature: this.cfg.TEMPERATURE }),
       max_completion_tokens: this.cfg.MAX_TOKENS,
-    });
+    }, { signal: this.signal });
 
     const raw = resp.choices?.[0]?.message?.content ?? "{}";
     const json = safeJson<{ panels: unknown }>(raw);
@@ -266,7 +272,7 @@ export class OpenAIProvider implements StoryProvider {
       messages,
       ...(supportsTemperature(resolvedModel) && { temperature: this.cfg.TEMPERATURE }),
       max_completion_tokens: this.cfg.MAX_TOKENS,
-    });
+    }, { signal: this.signal });
 
     const raw = (resp.choices?.[0]?.message?.content ?? "").trim();
     return parseTitleNarrative(raw);
