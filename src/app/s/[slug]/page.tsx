@@ -32,7 +32,9 @@ export default async function SharedStoryPage({ params }: { params: Promise<{ sl
   const { slug } = await params;
 
   const cookieStore = await cookies();
-  const canComicify = await verifySiteAccessToken(
+  // Unlocked visitors get comicify and a link back to the room; anonymous
+  // share-link viewers see only the story itself.
+  const hasSiteAccess = await verifySiteAccessToken(
     cookieStore.get(SITE_ACCESS_COOKIE)?.value,
     getSiteAccessSecret()
   );
@@ -78,14 +80,20 @@ export default async function SharedStoryPage({ params }: { params: Promise<{ sl
             </span>
           </h1>
           <p className="muted mt-1 text-sm">
-            {panels.length} panels · Room{' '}
-            <Link
-              href={`/u/${story.room.code}`}
-              className="font-mono underline hover:text-black dark:hover:text-white"
-            >
-              {story.room.code}
-            </Link>{' '}
-            · {story.createdAt.toLocaleDateString()}
+            {panels.length} panels ·{' '}
+            {hasSiteAccess && (
+              <>
+                Room{' '}
+                <Link
+                  href={`/u/${story.room.code}`}
+                  className="font-mono underline hover:text-black dark:hover:text-white"
+                >
+                  {story.room.code}
+                </Link>{' '}
+                ·{' '}
+              </>
+            )}
+            {story.createdAt.toLocaleDateString()}
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -98,7 +106,7 @@ export default async function SharedStoryPage({ params }: { params: Promise<{ sl
         storyId={story.id}
         initialPanels={panels}
         photoUrlById={photoUrlById}
-        canComicify={canComicify}
+        canComicify={hasSiteAccess}
         canToggle
       />
 

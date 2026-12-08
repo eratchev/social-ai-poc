@@ -117,6 +117,24 @@ describe('/api/photos', () => {
       expect(prisma.photo.create).not.toHaveBeenCalled();
     });
 
+    it('ignores a client-supplied ownerHandle and uses the shared server-side owner', async () => {
+      vi.mocked(prisma.user.upsert).mockResolvedValue({ id: 'user1' } as any);
+      vi.mocked(prisma.room.findUnique).mockResolvedValue({ id: 'room1' } as any);
+      vi.mocked(prisma.photo.create).mockResolvedValue({ id: 'photo1' } as any);
+
+      const request = new Request('http://localhost/api/photos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ publicId: 'test-id', secureUrl: VALID_URL, ownerHandle: 'someone-else' }),
+      });
+
+      await POST(request);
+
+      expect(prisma.user.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { handle: 'devuser' } })
+      );
+    });
+
     it('should handle errors', async () => {
       vi.mocked(prisma.user.upsert).mockRejectedValue(new Error('DB error'));
 

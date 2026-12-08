@@ -9,7 +9,6 @@ export type Quality = 'fast' | 'balanced' | 'premium';
 
 type Props = {
   roomCode: string;
-  ownerHandle?: string;
   className?: string;
   provider?: Provider;
   comicAudience?: 'kids' | 'adults';
@@ -26,7 +25,6 @@ const STEPS: { key: NonNullable<Phase>; label: string }[] = [
 
 export default function GenerateStoryButton({
   roomCode,
-  ownerHandle = 'devuser',
   className = '',
   provider,
   comicAudience,
@@ -96,7 +94,7 @@ export default function GenerateStoryButton({
       const initRes = await fetch('/api/story', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ roomCode, ownerHandle, provider, comicAudience, style, tone, quality }),
+        body: JSON.stringify({ roomCode, provider, comicAudience, style, tone, quality }),
       });
       const initJson = await initRes.json();
       if (!initRes.ok) throw new Error(initJson.error || 'Failed creating story');

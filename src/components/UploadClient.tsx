@@ -26,13 +26,11 @@ type CloudinaryUploadResult = {
 type UploadClientProps = {
   initialGallery: GalleryItem[]; // not rendered here; room page shows gallery
   roomCode: string;
-  ownerHandle?: string;
 };
 
 export default function UploadClient({
   initialGallery: _,
   roomCode,
-  ownerHandle = 'devuser',
 }: UploadClientProps) {
   const router = useRouter();
 
@@ -209,7 +207,6 @@ export default function UploadClient({
         format: result.format,
         folder,
         roomCode,
-        ownerHandle,
       }),
     });
 

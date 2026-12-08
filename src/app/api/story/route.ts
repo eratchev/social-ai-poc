@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getSharedOwnerId } from "@/lib/owner";
 import { z } from "zod";
 import { resolveDefaultProvider, type ProviderKind } from "@/lib/ai/providers";
 
@@ -7,7 +8,6 @@ export const runtime = "nodejs";
 
 const Body = z.object({
   roomCode: z.string().min(1),
-  ownerHandle: z.string().min(1).default("devuser"),
   audience: z.string().optional(),
   style: z.string().optional(),
   tone: z.string().optional(),
@@ -22,13 +22,8 @@ export async function POST(req: Request) {
     const json = await req.json();
     const input = Body.parse(json);
 
-    // 1) Ensure User
-    const user = await prisma.user.upsert({
-      where: { handle: input.ownerHandle },
-      update: {},
-      create: { handle: input.ownerHandle, displayName: input.ownerHandle },
-      select: { id: true },
-    });
+    // 1) Owner is decided server-side (no per-user auth yet)
+    const ownerId = await getSharedOwnerId();
 
     // 2) Ensure Room
     const code = input.roomCode.toUpperCase();
@@ -38,7 +33,7 @@ export async function POST(req: Request) {
     });
     if (!room) {
       room = await prisma.room.create({
-        data: { code, createdBy: user.id },
+        data: { code, createdBy: ownerId },
         select: { id: true },
       });
     }
@@ -68,7 +63,7 @@ export async function POST(req: Request) {
     const created = await prisma.story.create({
       data: {
         roomId: room.id,
-        ownerId: user.id,
+        ownerId,
         title: "Generating…",
         narrative: "",
         beatsJson: [],

@@ -22,7 +22,16 @@ export async function GET(req: Request) {
 
     const story = await prisma.story.findFirst({
       where: { shareSlug: slug, status: 'READY' },
-      include: { room: { select: { code: true } } },
+      // Public endpoint: select only what a viewer needs (no story id or room code)
+      select: {
+        title: true,
+        narrative: true,
+        beatsJson: true,
+        panelMap: true,
+        createdAt: true,
+        model: true,
+        prompt: true,
+      },
     });
 
     if (!story) {
@@ -43,8 +52,6 @@ export async function GET(req: Request) {
 
     return new Response(
       JSON.stringify({
-        id: story.id,
-        roomCode: story.room.code,
         title: story.title,
         narrative: story.narrative,
         beats: story.beatsJson,

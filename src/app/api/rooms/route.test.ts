@@ -60,6 +60,23 @@ describe('/api/rooms', () => {
     });
   });
 
+  it('ignores a client-supplied ownerHandle and uses the shared server-side owner', async () => {
+    vi.mocked(prisma.user.upsert).mockResolvedValue({ id: 'user1' } as any);
+    vi.mocked(prisma.room.upsert).mockResolvedValue({ code: 'TESTROOM' } as any);
+
+    const request = new Request('http://localhost/api/rooms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: 'TESTROOM', ownerHandle: 'someone-else' }),
+    });
+
+    await POST(request);
+
+    expect(prisma.user.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { handle: 'devuser' } })
+    );
+  });
+
   it('should generate random code when not provided', async () => {
     const mockUser = { id: 'user1' };
     const mockRoom = { code: 'R-ABCDEF' };

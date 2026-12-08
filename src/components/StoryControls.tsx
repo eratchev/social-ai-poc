@@ -13,7 +13,7 @@ const TONES  = ['wholesome', 'witty', 'sarcastic', 'dark', 'snarky'] as const;
 type Style = (typeof STYLES)[number];
 type Tone  = (typeof TONES)[number];
 type Provider = 'openai' | 'anthropic' | 'mock' | undefined;
-type Props = { roomCode: string; ownerHandle?: string };
+type Props = { roomCode: string };
 
 type Availability = {
   openai: boolean;
@@ -26,7 +26,7 @@ function lsKey(code: string) {
   return `story-controls:${(code || '').trim().toUpperCase()}`;
 }
 
-export default function StoryControls({ roomCode, ownerHandle }: Props) {
+export default function StoryControls({ roomCode }: Props) {
   const key = useMemo(() => lsKey(roomCode), [roomCode]);
 
   const [audience, _setAudience] = useState<'kids' | 'adults'>('kids');
@@ -143,7 +143,6 @@ export default function StoryControls({ roomCode, ownerHandle }: Props) {
 
       <GenerateStoryButton
         roomCode={roomCode}
-        ownerHandle={ownerHandle}
         comicAudience={audience}
         style={style}
         tone={tone}
