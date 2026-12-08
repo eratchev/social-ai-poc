@@ -41,6 +41,7 @@ const readyStory = {
 describe('POST /api/story/[id]/panels/[index]/comicify', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    process.env.CLOUDINARY_CLOUD_NAME = 'test';
     vi.mocked(prisma.story.update).mockResolvedValue({} as any);
     mockFetch.mockResolvedValue({
       ok: true,
@@ -113,6 +114,20 @@ describe('POST /api/story/[id]/panels/[index]/comicify', () => {
     expect(res.status).toBe(404);
     const data = await res.json();
     expect(data.error).toBe('not_found');
+  });
+
+  it('refuses to fetch a stored photo URL outside our Cloudinary cloud', async () => {
+    vi.mocked(prisma.story.findUnique).mockResolvedValue(readyStory as any);
+    vi.mocked(prisma.photo.findUnique).mockResolvedValue({
+      storageUrl: 'http://169.254.169.254/latest/meta-data/',
+    } as any);
+
+    const { POST } = await import('./route');
+    const res = await POST(new Request('http://localhost'), makeParams('story-1', '0'));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('invalid_photo_url');
+    expect(mockFetch).not.toHaveBeenCalled();
+    expect(mockChatCreate).not.toHaveBeenCalled();
   });
 
   it('happy path: calls vision, generates image, uploads to Cloudinary, patches DB, returns URL', async () => {

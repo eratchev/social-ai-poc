@@ -18,9 +18,12 @@ vi.mock('@/lib/prisma', () => ({
   },
 }));
 
+const VALID_URL = 'https://res.cloudinary.com/test-cloud/image/upload/v1/photo.jpg';
+
 describe('/api/photos', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    process.env.CLOUDINARY_CLOUD_NAME = 'test-cloud';
   });
 
   describe('POST', () => {
@@ -38,7 +41,7 @@ describe('/api/photos', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           publicId: 'test-id',
-          secureUrl: 'http://example.com/photo.jpg',
+          secureUrl: VALID_URL,
           width: 100,
           height: 200,
         }),
@@ -67,7 +70,7 @@ describe('/api/photos', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           publicId: 'test-id',
-          secureUrl: 'http://example.com/photo.jpg',
+          secureUrl: VALID_URL,
           roomCode: 'NEWROOM',
         }),
       });
@@ -96,6 +99,24 @@ describe('/api/photos', () => {
       expect(data.error).toBe('invalid body');
     });
 
+    it.each([
+      ['a foreign host', 'https://example.com/photo.jpg'],
+      ['an internal metadata address', 'http://169.254.169.254/latest/meta-data/'],
+      ['another Cloudinary cloud', 'https://res.cloudinary.com/someone-else/image/upload/a.jpg'],
+    ])('should reject secureUrl on %s with 400 and not persist it', async (_label, secureUrl) => {
+      const request = new Request('http://localhost/api/photos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ publicId: 'test-id', secureUrl }),
+      });
+
+      const response = await POST(request);
+      expect(response.status).toBe(400);
+      expect((await response.json()).error).toBe('invalid_secure_url');
+      expect(prisma.user.upsert).not.toHaveBeenCalled();
+      expect(prisma.photo.create).not.toHaveBeenCalled();
+    });
+
     it('should handle errors', async () => {
       vi.mocked(prisma.user.upsert).mockRejectedValue(new Error('DB error'));
 
@@ -104,7 +125,7 @@ describe('/api/photos', () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           publicId: 'test-id',
-          secureUrl: 'http://example.com/photo.jpg',
+          secureUrl: VALID_URL,
         }),
       });
 
@@ -131,7 +152,7 @@ describe('/api/photos', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         publicId: 'test-id',
-        secureUrl: 'http://example.com/photo.jpg',
+        secureUrl: VALID_URL,
         roomCode: 'devroom',
       }),
     });
@@ -166,7 +187,7 @@ describe('/api/photos', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         publicId: 'test-id',
-        secureUrl: 'http://example.com/photo.jpg',
+        secureUrl: VALID_URL,
         takenAt: 'garbage',
       }),
     });
@@ -191,7 +212,7 @@ describe('/api/photos', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         publicId: 'test-id',
-        secureUrl: 'http://example.com/photo.jpg',
+        secureUrl: VALID_URL,
         takenAt: '2024-06-15T12:00:00Z',
       }),
     });
